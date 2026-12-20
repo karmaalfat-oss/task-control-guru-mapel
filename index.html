@@ -40,7 +40,46 @@ function show(){ $("login").classList.add("hidden");$("app").classList.remove("h
 $("logout").onclick=async()=>{await db.auth.signOut();murid=null;$("app").classList.add("hidden");$("login").classList.remove("hidden");$("logout").classList.add("hidden")};
 $("formGuru").onsubmit=async e=>{e.preventDefault();msg("Memeriksa akun...");let r=await db.auth.signInWithPassword({email:$("email").value,password:$("password").value});if(r.error)return msg(r.error.message,true);await mulaiGuru()};
 $("formSiswa").onsubmit=async e=>{e.preventDefault();msg("Memeriksa username dan PIN...");try{let r=await fetch(URL+"/functions/v1/student-login",{method:"POST",headers:{"Content-Type":"application/json","apikey":KEY},body:JSON.stringify({action:"login",username:$("username").value.trim(),pin:$("pin").value.trim()})});let d=await r.json();if(!r.ok||!d.success||!d.token_hash)throw Error(d.error||"Username atau PIN salah.");let v=await db.auth.verifyOtp({token_hash:d.token_hash,type:"magiclink"});if(v.error)throw v.error;await mulaiSiswa()}catch(e){msg("Login gagal: "+e.message,true)}};
-async function mulaiGuru(){let p=await db.from("profiles").select("full_name,role").single();if(p.error||p.data.role!=="admin"){await db.auth.signOut();return msg("Akun belum memiliki hak admin.",true)}$("welcome").textContent="Halo, "+p.data.full_name;$("role").textContent="Guru • dapat mengelola seluruh kelas";$("guru").classList.remove("hidden");$("siswa").classList.add("hidden");$("filters").classList.remove("hidden");show();let a=await db.from("classes").select("id,class_name").order("class_name"),b=await db.from("subjects").select("id,subject_name").order("subject_name");if(a.error||b.error)return alert(a.error?.message||b.error?.message);kelas=a.data;mapel=b.data;$("kelas").innerHTML=kelas.map(x=>`<option value="${x.id}">${esc(x.class_name)}</option>`).join("");$("mapel").innerHTML=mapel.map(x=>`<option value="${x.id}">${esc(x.subject_name)}</option>`).join("");$("kelas").onchange=refresh;$("mapel").onchange=refresh;await refresh()}
+
+async function mulaiGuru(){
+  const {data:{user},error:authError}=await db.auth.getUser();
+
+  if(authError || !user){
+    await db.auth.signOut();
+    return msg("Sesi login tidak ditemukan.",true);
+  }
+
+  const p=await db.from("profiles")
+    .select("full_name,role")
+    .eq("id",user.id)
+    .single();
+
+  if(p.error || p.data?.role!=="admin"){
+    await db.auth.signOut();
+    return msg("Akun belum memiliki hak admin: "+(p.error?.message||""),true);
+  }
+
+  $("welcome").textContent="Halo, "+p.data.full_name;
+  $("role").textContent="Guru • dapat mengelola seluruh kelas";
+  $("guru").classList.remove("hidden");
+  $("siswa").classList.add("hidden");
+  $("filters").classList.remove("hidden");
+  show();
+
+  let a=await db.from("classes").select("id,class_name").order("class_name");
+  let b=await db.from("subjects").select("id,subject_name").order("subject_name");
+
+  if(a.error||b.error)return alert(a.error?.message||b.error?.message);
+
+  kelas=a.data;
+  mapel=b.data;
+  $("kelas").innerHTML=kelas.map(x=>`<option value="${x.id}">${esc(x.class_name)}</option>`).join("");
+  $("mapel").innerHTML=mapel.map(x=>`<option value="${x.id}">${esc(x.subject_name)}</option>`).join("");
+  $("kelas").onchange=refresh;
+  $("mapel").onchange=refresh;
+  await refresh();
+}
+
 async function refresh(){let cid=+$("kelas").value,sid=+$("mapel").value;let c=await db.from("chapters").select("id,chapter_name").eq("class_id",cid).eq("subject_id",sid).order("id");if(c.error)return alert(c.error.message);bab=c.data||[];let ids=bab.map(x=>x.id);tugas=[];if(ids.length){let t=await db.from("tasks").select("id,chapter_id,title,description,due_date").in("chapter_id",ids).order("id",{ascending:false});if(t.error)return alert(t.error.message);tugas=t.data||[]}kirim=[];let tids=tugas.map(x=>x.id);if(tids.length){let s=await db.from("submissions").select("id,task_id,student_id,status,notes,submitted_at,students(full_name)").in("task_id",tids);if(s.error)return alert(s.error.message);kirim=s.data||[]}
 $("nBab").textContent=bab.length;$("nTugas").textContent=tugas.length;$("nKirim").textContent=kirim.length;
 $("babList").innerHTML=bab.map(x=>`<div class="item">${esc(x.chapter_name)}</div>`).join("")||'<p class="muted">Belum ada bab.</p>';
