@@ -28,9 +28,9 @@
 <section id="siswa" class="hidden"><div class="card"><h2>Tugas Saya</h2><div id="tugasSiswa"></div></div><div class="card"><h2>Nilai Saya</h2><div id="nilaiSiswa"></div></div></section>
 </section></main>
 <script>
-const URL="https://nmclouvunbatrdxzxnbu.supabase.co";
+const SUPABASE_URL = "https://nmclouvunbatrdxzxnbu.supabase.co";
 const KEY="sb_publishable_PdTn75qvVXxuuxghpTNgSw_P7O1qsK0";
-const db=window.supabase.createClient(URL,KEY);
+const db = window.supabase.createClient(SUPABASE_URL, KEY);
 const $=id=>document.getElementById(id), esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let kelas=[],mapel=[],bab=[],tugas=[],kirim=[],murid=null;
 function msg(t,err=false){$("msg").textContent=t;$("msg").className=err?"muted error":"muted"}
