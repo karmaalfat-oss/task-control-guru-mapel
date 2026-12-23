@@ -19,6 +19,7 @@
 <div class="card"><h2 id="welcome">Dashboard</h2><p id="role" class="muted"></p>
 <div id="filters" class="row"><div><label>Kelas</label><select id="kelas"></select></div><div><label>Mata Pelajaran</label><select id="mapel"></select></div></div></div>
 <section id="guru" class="hidden">
+
 <div class="row"><div class="card"><div class="muted">Bab</div><div id="nBab" class="stat">0</div></div><div class="card"><div class="muted">Tugas</div><div id="nTugas" class="stat">0</div></div><div class="card"><div class="muted">Pengumpulan</div><div id="nKirim" class="stat">0</div></div></div>
 <div class="card"><h2>Kelola Bab</h2><form id="babForm"><label>Nama Bab</label><input id="babNama" required placeholder="Contoh: Bab 1 - Teks Deskripsi"><button>Tambah Bab</button></form><div id="babList"></div></div>
 <div class="card"><h2>Tambah Tugas</h2><form id="tugasForm"><label>Pilih Bab</label><select id="pilihBab" required></select><label>Judul</label><input id="judul" required><label>Petunjuk</label><textarea id="petunjuk"></textarea><label>Batas Pengumpulan</label><input id="tenggat" type="date"><button>Simpan Tugas</button></form></div>
@@ -94,4 +95,49 @@ async function muatTugasSiswa(){let c=await db.from("chapters").select("id,chapt
 $("tugasSiswa").innerHTML=ts.map(t=>{let b=c.data.find(x=>x.id===t.chapter_id),s=subs.find(x=>x.task_id===t.id);return `<div class="item"><span class="pill">${esc(b?.subjects?.subject_name||"")}</span><h3>${esc(t.title)}</h3><p class="muted">${esc(b?.chapter_name)} • Tenggat: ${esc(t.due_date||"-")}</p><p>${esc(t.description)}</p><label>Jawaban / catatan pengumpulan</label><textarea id="jawab-${t.id}">${esc(s?.notes||"")}</textarea><button onclick="kirimTugas(${t.id},${s?.id||0})">${s?"Perbarui":"Kirim"} Tugas</button> ${s?'<span class="pill">Sudah dikirim</span>':""}</div>`}).join("")||'<p class="muted">Belum ada tugas.</p>';
 $("nilaiSiswa").innerHTML=grades.map(g=>`<div class="item">Tugas #${g.task_id} <b style="float:right">${g.score}</b></div>`).join("")||'<p class="muted">Nilai belum tersedia.</p>'}
 window.kirimTugas=async(task_id,sub_id)=>{let payload={task_id,student_id:murid.id,status:"terkirim",notes:$("jawab-"+task_id).value,submitted_at:new Date().toISOString()};let r=sub_id?await db.from("submissions").update(payload).eq("id",sub_id):await db.from("submissions").insert(payload);if(r.error)return alert(r.error.message);alert("Tugas berhasil dikirim.");await muatTugasSiswa()};
-</script></body></html>
+$("akunSiswaForm").onsubmit = async e => {
+  e.preventDefault();
+
+  const username = $("akunUsername").value.trim();
+  const pin = $("akunPin").value.trim();
+  const pesan = $("akunMsg");
+
+  if (!/^\d{6}$/.test(pin)) {
+    pesan.textContent = "PIN harus terdiri dari 6 angka.";
+    return;
+  }
+
+  pesan.textContent = "Sedang membuat akun siswa...";
+
+  try {
+    const { data: { session } } = await db.auth.getSession();
+
+    if (!session) throw new Error("Sesi admin tidak ditemukan.");
+
+    const r = await fetch(URL + "/functions/v1/student-login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": KEY,
+        "Authorization": "Bearer " + session.access_token
+      },
+      body: JSON.stringify({
+        action: "set_pin",
+        username,
+        pin
+      })
+    });
+
+    const hasil = await r.json();
+
+    if (!r.ok || !hasil.success) {
+      throw new Error(hasil.error || "Gagal membuat akun.");
+    }
+
+    pesan.textContent = "Akun siswa berhasil dibuat.";
+    $("akunSiswaForm").reset();
+
+  } catch (err) {
+    pesan.textContent = "Gagal: " + err.message;
+  }
+};</script></body></html>
