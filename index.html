@@ -40,7 +40,7 @@ $("tabGuru").onclick=()=>tabs(false);$("tabSiswa").onclick=()=>tabs(true);
 function show(){ $("login").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden")}
 $("logout").onclick=async()=>{await db.auth.signOut();murid=null;$("app").classList.add("hidden");$("login").classList.remove("hidden");$("logout").classList.add("hidden")};
 $("formGuru").onsubmit=async e=>{e.preventDefault();msg("Memeriksa akun...");let r=await db.auth.signInWithPassword({email:$("email").value,password:$("password").value});if(r.error)return msg(r.error.message,true);await mulaiGuru()};
-$("formSiswa").onsubmit=async e=>{e.preventDefault();msg("Memeriksa username dan PIN...");try{let r=await fetch(URL+"/functions/v1/student-login",{method:"POST",headers:{"Content-Type":"application/json","apikey":KEY},body:JSON.stringify({action:"login",username:$("username").value.trim(),pin:$("pin").value.trim()})});let d=await r.json();if(!r.ok||!d.success||!d.token_hash)throw Error(d.error||"Username atau PIN salah.");let v=await db.auth.verifyOtp({token_hash:d.token_hash,type:"magiclink"});if(v.error)throw v.error;await mulaiSiswa()}catch(e){msg("Login gagal: "+e.message,true)}};
+$("formSiswa").onsubmit=async e=>{e.preventDefault();msg("Memeriksa username dan PIN...");try{let r=await fetch(SUPABASE_URL+"/functions/v1/student-login",{method:"POST",headers:{"Content-Type":"application/json","apikey":KEY},body:JSON.stringify({action:"login",username:$("username").value.trim(),pin:$("pin").value.trim()})});let d=await r.json();if(!r.ok||!d.success||!d.token_hash)throw Error(d.error||"Username atau PIN salah.");let v=await db.auth.verifyOtp({token_hash:d.token_hash,type:"magiclink"});if(v.error)throw v.error;await mulaiSiswa()}catch(e){msg("Login gagal: "+e.message,true)}};
 
 async function mulaiGuru(){
   const {data:{user},error:authError}=await db.auth.getUser();
@@ -114,7 +114,7 @@ $("akunSiswaForm").onsubmit = async e => {
 
     if (!session) throw new Error("Sesi admin tidak ditemukan.");
 
-    const r = await fetch(URL + "/functions/v1/student-login", {
+    const r = await fetch(SUPABASE_URL + "/functions/v1/student-login", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
