@@ -32,6 +32,11 @@
 <button type="submit">Buat / Perbarui Akun</button>
 </form>
 <p id="akunMsg" class="muted"></p>
+<hr style="border:0;border-top:1px solid #e1e7ef;margin:18px 0">
+<h3>Buat Akun Semua Siswa</h3>
+<p class="muted">Membuat akun untuk siswa yang belum memiliki akun. Akun yang sudah aktif, termasuk akun Fara, tidak akan diubah.</p>
+<button type="button" id="buatSemuaAkun">Buat Akun Semua Siswa</button>
+<p id="bulkAkunMsg" class="muted"></p>
 </div>
 <div class="row"><div class="card"><div class="muted">Bab</div><div id="nBab" class="stat">0</div></div><div class="card"><div class="muted">Tugas</div><div id="nTugas" class="stat">0</div></div><div class="card"><div class="muted">Pengumpulan</div><div id="nKirim" class="stat">0</div></div></div>
 <div class="card"><h2>Kelola Bab</h2><form id="babForm"><label>Nama Bab</label><input id="babNama" required placeholder="Contoh: Bab 1 - Teks Deskripsi"><button>Tambah Bab</button></form><div id="babList"></div></div>
@@ -159,7 +164,70 @@ $("akunSiswaForm").onsubmit = async e => {
   } catch (err) {
     pesan.textContent = "Gagal: " + err.message;
   }
-};window.downloadRekapBab = async function () {
+};
+
+// Buat akun massal. PIN ditampilkan dan diekspor hanya sekali setelah berhasil dibuat.
+$("buatSemuaAkun").onclick = async () => {
+  const tombol = $("buatSemuaAkun");
+  const pesan = $("bulkAkunMsg");
+  if (!confirm("Buat akun untuk semua siswa yang belum memiliki akun? Akun yang sudah aktif tidak akan diubah.")) return;
+
+  tombol.disabled = true;
+  pesan.textContent = "Sedang membuat akun siswa. Mohon tunggu...";
+  try {
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) throw new Error("Sesi admin tidak ditemukan. Silakan login ulang.");
+
+    const response = await fetch(SUPABASE_URL + "/functions/v1/student-login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": KEY,
+        "Authorization": "Bearer " + session.access_token
+      },
+      body: JSON.stringify({ action: "set_pin_bulk" })
+    });
+
+    const hasil = await response.json();
+    if (!response.ok || !hasil.success) {
+      throw new Error(hasil.error || "Gagal membuat akun massal.");
+    }
+
+    const accounts = hasil.accounts || [];
+    const berhasil = accounts.filter(x => x.status === "berhasil");
+    const gagal = accounts.filter(x => x.status === "gagal");
+
+    if (berhasil.length) {
+      if (!window.XLSX) throw new Error("Akun sudah dibuat, tetapi pustaka Excel belum termuat. Muat ulang halaman sebelum mencoba unduhan ulang; PIN hanya dikembalikan saat pembuatan.");
+      const rows = [
+        ["No", "Nama Siswa", "Username", "PIN", "Status"],
+        ...berhasil.map((x, i) => [i + 1, x.name, x.username, x.pin, "Berhasil"])
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws["!cols"] = [{wch:6},{wch:30},{wch:18},{wch:12},{wch:14}];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Akun Siswa");
+      XLSX.writeFile(wb, "Daftar_Akun_Siswa_dan_PIN.xlsx");
+    }
+
+    const gagalText = gagal.length
+      ? " Gagal: " + gagal.map(x => x.username + " (" + (x.reason || "alasan tidak diketahui") + ")").join("; ")
+      : "";
+    pesan.textContent =
+      "Selesai. Total data siswa: " + (hasil.total_siswa ?? "-") +
+      ". Akun baru dibuat: " + berhasil.length +
+      ". Akun lama dilewati: " + (hasil.dilewati ?? 0) +
+      ". Gagal: " + gagal.length +
+      (berhasil.length ? " File Excel PIN sedang diunduh." : " Tidak ada akun baru yang perlu dibuat.") +
+      gagalText;
+  } catch (err) {
+    pesan.textContent = "Gagal: " + err.message;
+  } finally {
+    tombol.disabled = false;
+  }
+};
+
+window.downloadRekapBab = async function () {
   try {
     if (!window.XLSX) throw new Error("Pustaka Excel belum dimuat.");
 
