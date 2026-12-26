@@ -20,6 +20,17 @@
 <div id="filters" class="row"><div><label>Kelas</label><select id="kelas"></select></div><div><label>Mata Pelajaran</label><select id="mapel"></select></div></div></div>
 <section id="guru" class="hidden">
 
+<div class="card">
+<h2>Buat Akun Siswa</h2>
+<form id="akunSiswaForm">
+<label>Username Siswa</label>
+<input id="akunUsername" required placeholder="Contoh: 9a11">
+<label>PIN Siswa (6 digit)</label>
+<input id="akunPin" type="password" inputmode="numeric" maxlength="6" required>
+<button type="submit">Buat / Perbarui Akun</button>
+</form>
+<p id="akunMsg" class="muted"></p>
+</div>
 <div class="row"><div class="card"><div class="muted">Bab</div><div id="nBab" class="stat">0</div></div><div class="card"><div class="muted">Tugas</div><div id="nTugas" class="stat">0</div></div><div class="card"><div class="muted">Pengumpulan</div><div id="nKirim" class="stat">0</div></div></div>
 <div class="card"><h2>Kelola Bab</h2><form id="babForm"><label>Nama Bab</label><input id="babNama" required placeholder="Contoh: Bab 1 - Teks Deskripsi"><button>Tambah Bab</button></form><div id="babList"></div></div>
 <div class="card"><h2>Tambah Tugas</h2><form id="tugasForm"><label>Pilih Bab</label><select id="pilihBab" required></select><label>Judul</label><input id="judul" required><label>Petunjuk</label><textarea id="petunjuk"></textarea><label>Batas Pengumpulan</label><input id="tenggat" type="date"><button>Simpan Tugas</button></form></div>
