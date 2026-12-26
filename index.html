@@ -6,7 +6,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#172033;font:15px Arial,sans-serif}.top{background:#173b67;color:white;padding:20px 5%;display:flex;justify-content:space-between;align-items:center}main{max-width:1050px;margin:25px auto;padding:0 15px}.card{background:white;padding:20px;border:1px solid #e1e7ef;border-radius:12px;margin-bottom:15px}h1{font-size:21px;margin:0}h2{font-size:19px;margin-top:0}input,select,textarea{display:block;width:100%;padding:11px;margin:6px 0 13px;border:1px solid #cbd5e1;border-radius:7px;font:inherit}textarea{min-height:75px}label{font-weight:bold;font-size:13px}button{padding:10px 15px;border:0;border-radius:7px;background:#1d5b96;color:white;font-weight:bold;cursor:pointer}.secondary{background:#e7edf5;color:#173b67}.hidden{display:none!important}.muted{color:#64748b;font-size:13px}.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1;min-width:180px}.item{border:1px solid #e1e7ef;border-radius:9px;padding:13px;margin:10px 0}.pill{font-size:12px;background:#eaf2fb;color:#174d80;padding:4px 8px;border-radius:20px}.stat{font-size:25px;font-weight:bold;color:#174d80}.error{color:#b42318}.login{max-width:420px;margin:50px auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid #e5eaf1}
-</style></head>
+</style>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
 <body>
 <header class="top"><div><h1>TASK CONTROL GURU MAPEL</h1><div class="muted" style="color:#dce8f5">Pemantauan tugas dan nilai siswa</div></div><button id="logout" class="secondary hidden">Keluar</button></header>
 <main>
@@ -35,7 +37,13 @@
 <div class="card"><h2>Kelola Bab</h2><form id="babForm"><label>Nama Bab</label><input id="babNama" required placeholder="Contoh: Bab 1 - Teks Deskripsi"><button>Tambah Bab</button></form><div id="babList"></div></div>
 <div class="card"><h2>Tambah Tugas</h2><form id="tugasForm"><label>Pilih Bab</label><select id="pilihBab" required></select><label>Judul</label><input id="judul" required><label>Petunjuk</label><textarea id="petunjuk"></textarea><label>Batas Pengumpulan</label><input id="tenggat" type="date"><button>Simpan Tugas</button></form></div>
 <div class="card"><h2>Daftar Tugas dan Pengumpulan</h2><div id="daftarTugas"></div></div>
-<div class="card"><h2>Rekap per Bab</h2><div id="rekap"></div></div>
+<div class="card">
+<h2>Rekap per Bab</h2>
+<button type="button" onclick="downloadRekapBab()">
+Download Rekap Excel
+</button>
+<div id="rekap"></div>
+</div>
 </section>
 <section id="siswa" class="hidden"><div class="card"><h2>Tugas Saya</h2><div id="tugasSiswa"></div></div><div class="card"><h2>Nilai Saya</h2><div id="nilaiSiswa"></div></div></section>
 </section></main>
@@ -151,4 +159,113 @@ $("akunSiswaForm").onsubmit = async e => {
   } catch (err) {
     pesan.textContent = "Gagal: " + err.message;
   }
-};</script></body></html>
+};window.downloadRekapBab = async function () {
+  try {
+    if (!window.XLSX) throw new Error("Pustaka Excel belum dimuat.");
+
+    const cid = Number($("kelas").value);
+    const sid = Number($("mapel").value);
+
+    const [babRes, siswaRes] = await Promise.all([
+      db.from("chapters")
+        .select("id,chapter_name")
+        .eq("class_id", cid)
+        .eq("subject_id", sid)
+        .order("id"),
+
+      db.from("students")
+        .select("id,full_name,student_number")
+        .eq("class_id", cid)
+        .order("full_name")
+    ]);
+
+    if (babRes.error) throw babRes.error;
+    if (siswaRes.error) throw siswaRes.error;
+
+    const wb = XLSX.utils.book_new();
+
+    for (const b of babRes.data || []) {
+      const tr = await db.from("tasks")
+        .select("id,title,due_date")
+        .eq("chapter_id", b.id)
+        .order("id");
+
+      if (tr.error) throw tr.error;
+
+      const tugas = tr.data || [];
+      const rows = [[
+        "No", "Nama Siswa", "NIS", "Nama Tugas",
+        "Batas Pengumpulan", "Status", "Tanggal Pengumpulan", "Nilai"
+      ]];
+
+      let subs = [], grades = [];
+
+      if (tugas.length) {
+        const ids = tugas.map(t => t.id);
+
+        const [sr, gr] = await Promise.all([
+          db.from("submissions")
+            .select("task_id,student_id,status,submitted_at")
+            .in("task_id", ids),
+          db.from("grades")
+            .select("task_id,student_id,score")
+            .in("task_id", ids)
+        ]);
+
+        if (sr.error) throw sr.error;
+        if (gr.error) throw gr.error;
+
+        subs = sr.data || [];
+        grades = gr.data || [];
+      }
+
+      let no = 1;
+
+      for (const s of siswaRes.data || []) {
+        for (const t of tugas) {
+          const sub = subs.find(
+            x => x.task_id === t.id && x.student_id === s.id
+          );
+          const grade = grades.find(
+            x => x.task_id === t.id && x.student_id === s.id
+          );
+
+          rows.push([
+            no++, s.full_name, s.student_number || "-",
+            t.title, t.due_date || "-",
+            sub ? "Terkirim" : "Belum dikirim",
+            sub?.submitted_at
+              ? new Date(sub.submitted_at).toLocaleString("id-ID")
+              : "-",
+            grade?.score ?? "-"
+          ]);
+        }
+      }
+
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws["!cols"] = [
+        {wch:6},{wch:28},{wch:16},{wch:30},
+        {wch:18},{wch:20},{wch:24},{wch:12}
+      ];
+
+      const namaSheet = b.chapter_name
+        .replace(/[\\/?*[\]:]/g, "")
+        .substring(0, 31) || "Bab";
+
+      XLSX.utils.book_append_sheet(wb, ws, namaSheet);
+    }
+
+    if (!babRes.data?.length) {
+      throw new Error("Belum ada bab pada kelas ini.");
+    }
+
+    const kelas = $("kelas").selectedOptions[0].textContent;
+    const mapel = $("mapel").selectedOptions[0].textContent;
+
+    XLSX.writeFile(wb, `Rekap_${kelas}_${mapel}.xlsx`);
+
+  } catch (err) {
+    alert("Gagal mengunduh: " + err.message);
+  }
+};
+</script></body></html>
