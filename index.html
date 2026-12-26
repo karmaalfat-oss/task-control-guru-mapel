@@ -49,6 +49,12 @@ Download Rekap Excel
 </button>
 <div id="rekap"></div>
 </div>
+<div class="card">
+<h2>Rekap Nilai Per Semester</h2>
+<p class="muted">Menampilkan nilai setiap tugas dan rata-rata nilai siswa berdasarkan kelas serta mata pelajaran yang dipilih.</p>
+<button type="button" onclick="downloadRekapSemester()">Download Rekap Semester Excel</button>
+<div id="rekapSemester" style="overflow-x:auto;margin-top:12px"></div>
+</div>
 </section>
 <section id="siswa" class="hidden"><div class="card"><h2>Tugas Saya</h2><div id="tugasSiswa"></div></div><div class="card"><h2>Nilai Saya</h2><div id="nilaiSiswa"></div></div></section>
 </section></main>
@@ -110,7 +116,7 @@ $("nBab").textContent=bab.length;$("nTugas").textContent=tugas.length;$("nKirim"
 $("babList").innerHTML=bab.map(x=>`<div class="item">${esc(x.chapter_name)}</div>`).join("")||'<p class="muted">Belum ada bab.</p>';
 $("pilihBab").innerHTML=bab.map(x=>`<option value="${x.id}">${esc(x.chapter_name)}</option>`).join("");
 $("daftarTugas").innerHTML=tugas.map(t=>{let ss=kirim.filter(x=>x.task_id===t.id);return `<div class="item"><b>${esc(t.title)}</b><p class="muted">${esc(t.due_date||"Tanpa tenggat")} • ${ss.length} pengumpulan</p><p>${esc(t.description)}</p>${ss.map(s=>`<div class="item"><b>${esc(s.students?.full_name||"Siswa")}</b><p>${esc(s.notes)}</p><label>Nilai (0-100)</label><input id="nilai-${s.id}" type="number" min="0" max="100"><button onclick="simpanNilai(${t.id},${s.student_id},${s.id})">Simpan Nilai</button></div>`).join("")}</div>`}).join("")||'<p class="muted">Belum ada tugas.</p>';
-$("rekap").innerHTML=bab.map(b=>{let ts=tugas.filter(t=>t.chapter_id===b.id),n=kirim.filter(s=>ts.some(t=>t.id===s.task_id)).length;return `<div class="item"><b>${esc(b.chapter_name)}</b><p class="muted">${ts.length} tugas • ${n} pengumpulan</p></div>`}).join("")||'<p class="muted">Belum ada bab.</p>'}
+$("rekap").innerHTML=bab.map(b=>{let ts=tugas.filter(t=>t.chapter_id===b.id),n=kirim.filter(s=>ts.some(t=>t.id===s.task_id)).length;return `<div class="item"><b>${esc(b.chapter_name)}</b><p class="muted">${ts.length} tugas • ${n} pengumpulan</p></div>`}).join("")||'<p class="muted">Belum ada bab.</p>';await muatRekapSemester()}
 $("babForm").onsubmit=async e=>{e.preventDefault();let r=await db.from("chapters").insert({class_id:+$("kelas").value,subject_id:+$("mapel").value,chapter_name:$("babNama").value.trim()});if(r.error)return alert(r.error.message);$("babNama").value="";await refresh()};
 $("tugasForm").onsubmit=async e=>{e.preventDefault();let r=await db.from("tasks").insert({chapter_id:+$("pilihBab").value,title:$("judul").value.trim(),description:$("petunjuk").value.trim(),due_date:$("tenggat").value||null});if(r.error)return alert(r.error.message);$("judul").value="";$("petunjuk").value="";$("tenggat").value="";await refresh()};
 window.simpanNilai=async(task_id,student_id,submission_id)=>{let v=$("nilai-"+submission_id).value;if(v===""||+v<0||+v>100)return alert("Masukkan nilai 0-100.");let old=await db.from("grades").select("id").eq("task_id",task_id).eq("student_id",student_id).maybeSingle();let payload={task_id,student_id,score:+v,updated_at:new Date().toISOString()};let r=old.data?await db.from("grades").update(payload).eq("id",old.data.id):await db.from("grades").insert(payload);if(r.error)return alert(r.error.message);alert("Nilai tersimpan.")};
@@ -225,6 +231,80 @@ $("buatSemuaAkun").onclick = async () => {
   } finally {
     tombol.disabled = false;
   }
+};
+
+
+async function ambilDataRekapSemester(){
+  const cid=Number($("kelas").value),sid=Number($("mapel").value);
+  const [babRes,siswaRes]=await Promise.all([
+    db.from("chapters").select("id,chapter_name").eq("class_id",cid).eq("subject_id",sid).order("id"),
+    db.from("students").select("id,full_name,student_number").eq("class_id",cid).order("full_name")
+  ]);
+  if(babRes.error)throw babRes.error;
+  if(siswaRes.error)throw siswaRes.error;
+  const chapterIds=(babRes.data||[]).map(x=>x.id);
+  let taskData=[];
+  if(chapterIds.length){
+    const tr=await db.from("tasks").select("id,chapter_id,title,due_date").in("chapter_id",chapterIds).order("id");
+    if(tr.error)throw tr.error;
+    taskData=tr.data||[];
+  }
+  let gradeData=[];
+  const taskIds=taskData.map(x=>x.id);
+  if(taskIds.length){
+    const gr=await db.from("grades").select("task_id,student_id,score").in("task_id",taskIds);
+    if(gr.error)throw gr.error;
+    gradeData=gr.data||[];
+  }
+  return {students:siswaRes.data||[],tasks:taskData,grades:gradeData,chapters:babRes.data||[]};
+}
+
+async function muatRekapSemester(){
+  const box=$("rekapSemester");
+  if(!box)return;
+  try{
+    const d=await ambilDataRekapSemester();
+    if(!d.students.length){box.innerHTML='<p class="muted">Belum ada data siswa di kelas ini.</p>';return}
+    if(!d.tasks.length){box.innerHTML='<p class="muted">Belum ada tugas untuk mata pelajaran ini.</p>';return}
+    const headers=d.tasks.map(t=>`<th>${esc(t.title)}</th>`).join("");
+    const rows=d.students.map((s,i)=>{
+      const scores=d.tasks.map(t=>{
+        const g=d.grades.find(x=>x.task_id===t.id&&x.student_id===s.id);
+        return g&&g.score!==null?Number(g.score):null;
+      });
+      const valid=scores.filter(v=>v!==null);
+      const avg=valid.length?valid.reduce((a,b)=>a+b,0)/valid.length:null;
+      return `<tr><td>${i+1}</td><td>${esc(s.full_name)}</td>${scores.map(v=>`<td style="text-align:center">${v===null?"-":v}</td>`).join("")}<td style="text-align:center;font-weight:bold">${avg===null?"-":avg.toFixed(2)}</td></tr>`;
+    }).join("");
+    box.innerHTML=`<table style="min-width:650px"><thead><tr><th>No</th><th>Nama Siswa</th>${headers}<th>Rata-rata</th></tr></thead><tbody>${rows}</tbody></table><p class="muted">Rata-rata dihitung dari tugas yang sudah memiliki nilai. Tugas yang belum dinilai tidak dihitung.</p>`;
+  }catch(err){box.innerHTML=`<p class="error">Gagal memuat rekap: ${esc(err.message)}</p>`}
+}
+
+window.downloadRekapSemester=async function(){
+  try{
+    if(!window.XLSX)throw new Error("Pustaka Excel belum dimuat.");
+    const d=await ambilDataRekapSemester();
+    if(!d.students.length)throw new Error("Belum ada siswa pada kelas ini.");
+    if(!d.tasks.length)throw new Error("Belum ada tugas pada mata pelajaran ini.");
+    const rows=[["No","Nama Siswa","NIS",...d.tasks.map(t=>t.title),"Jumlah Nilai","Rata-rata"]];
+    d.students.forEach((s,i)=>{
+      const scores=d.tasks.map(t=>{
+        const g=d.grades.find(x=>x.task_id===t.id&&x.student_id===s.id);
+        return g&&g.score!==null?Number(g.score):null;
+      });
+      const valid=scores.filter(v=>v!==null);
+      const total=valid.reduce((a,b)=>a+b,0);
+      const avg=valid.length?Number((total/valid.length).toFixed(2)):"-";
+      rows.push([i+1,s.full_name,s.student_number||"-",...scores.map(v=>v===null?"-":v),valid.length?Number(total.toFixed(2)):"-",avg]);
+    });
+    const ws=XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"]=[{wch:6},{wch:30},{wch:16},...d.tasks.map(()=>({wch:24})),{wch:15},{wch:15}];
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"Rekap Semester");
+    const kelas=$("kelas").selectedOptions[0].textContent;
+    const mapel=$("mapel").selectedOptions[0].textContent;
+    XLSX.writeFile(wb,`Rekap_Semester_${kelas}_${mapel}.xlsx`);
+  }catch(err){alert("Gagal mengunduh rekap semester: "+err.message)}
 };
 
 window.downloadRekapBab = async function () {
