@@ -45,7 +45,7 @@
 </div>
 
 
-<div class="card">
+<div class="card" id="adminSiswa">
 <h2>Buat Akun Siswa</h2>
 <form id="akunSiswaForm">
 <label>Username Siswa</label>
@@ -86,7 +86,7 @@ const SUPABASE_URL = "https://nmclouvunbatdrxzxnbu.supabase.co";
 const KEY="sb_publishable_PdTn75qvVXxuuxghpTNgSw_P7O1qsK0";
 const db = window.supabase.createClient(SUPABASE_URL, KEY);
 const $=id=>document.getElementById(id), esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let kelas=[],mapel=[],bab=[],tugas=[],kirim=[],murid=null;
+let kelas=[],mapel=[],bab=[],tugas=[],kirim=[],murid=null,peranAktif=null,penugasanAktif=[];
 function msg(t,err=false){$("msg").textContent=t;$("msg").className=err?"muted error":"muted"}
 function tabs(s){$("formGuru").classList.toggle("hidden",s);$("formSiswa").classList.toggle("hidden",!s);$("tabGuru").classList.toggle("secondary",s);$("tabSiswa").classList.toggle("secondary",!s);msg("")}
 $("tabGuru").onclick=()=>tabs(false);$("tabSiswa").onclick=()=>tabs(true);
@@ -148,10 +148,6 @@ function ambilPenugasanGuru() {
 function resetFormGuru() {
   $("guruForm").reset();
   $("guruId").value="";
-  $("guruNama").readOnly=false;
-  $("guruEmail").readOnly=false;
-  $("guruNama").value="";
-  $("guruEmail").value="";
   $("penugasanGuru").innerHTML="";
   tambahBarisPenugasan();
   $("simpanGuru").textContent="Tambah Guru";
@@ -176,11 +172,11 @@ async function muatDaftarGuru() {
       return `<div class="item">
         <div class="row"><div><b>${esc(t.full_name)}</b><p class="muted">${esc(t.email)}</p>
         <p>${detail||'<span class="muted">Belum ada penugasan</span>'}</p>
-        <span class="pill">${t.role==="admin"?"Admin • Guru Mapel":(t.is_active===false?"Nonaktif":"Aktif")}</span></div>
+        <span class="pill">${t.is_active===false?"Nonaktif":"Aktif"}</span></div>
         <div style="flex:0 0 auto;min-width:190px;display:flex;flex-direction:column;gap:6px">
-          <button type="button" class="secondary" onclick="editGuru('${t.id}')">${t.role==="admin"?"Atur Penugasan Admin":"Edit Guru"}</button>
-          ${t.role==="teacher"?`<button type="button" class="secondary" onclick="resetPasswordGuru('${t.id}')">Reset Password</button>
-          <button type="button" onclick="ubahStatusGuru('${t.id}',${t.is_active===false})">${t.is_active===false?"Aktifkan":"Nonaktifkan"}</button>`:""}
+          <button type="button" class="secondary" onclick="editGuru('${t.id}')">Edit Guru</button>
+          <button type="button" class="secondary" onclick="resetPasswordGuru('${t.id}')">Reset Password</button>
+          <button type="button" onclick="ubahStatusGuru('${t.id}',${t.is_active===false})">${t.is_active===false?"Aktifkan":"Nonaktifkan"}</button>
         </div></div></div>`;
     }).join("");
   } catch(err) {
@@ -195,14 +191,10 @@ window.editGuru=async function(id){
     $("guruId").value=teacher.id;
     $("guruNama").value=teacher.full_name||"";
     $("guruEmail").value=teacher.email||"";
-    const isAdmin=teacher.role==="admin";
-    $("guruNama").readOnly=isAdmin;
-    $("guruEmail").readOnly=isAdmin;
-    $("simpanGuru").textContent=isAdmin?"Simpan Penugasan Admin":"Simpan Perubahan";
     $("penugasanGuru").innerHTML="";
     (r.assignments||[]).filter(a=>a.teacher_id===id).forEach(a=>tambahBarisPenugasan(a.class_id,a.subject_id));
     if(!$("penugasanGuru").children.length)tambahBarisPenugasan();
-    if(!isAdmin) $("simpanGuru").textContent="Simpan Perubahan";
+    $("simpanGuru").textContent="Simpan Perubahan";
     $("batalEditGuru").classList.remove("hidden");
     $("guruForm").scrollIntoView({behavior:"smooth",block:"start"});
   }catch(err){alert("Gagal membuka data guru: "+err.message);}
@@ -259,35 +251,68 @@ async function mulaiGuru(){
   }
 
   const p=await db.from("profiles")
-    .select("full_name,role")
+    .select("full_name,role,is_active")
     .eq("id",user.id)
     .single();
 
-  if(p.error || p.data?.role!=="admin"){
+  if(p.error || !["admin","teacher"].includes(p.data?.role) || p.data?.is_active===false){
     await db.auth.signOut();
-    return msg("Akun belum memiliki hak admin: "+(p.error?.message||""),true);
+    return msg("Akun tidak memiliki akses guru aktif: "+(p.error?.message||""),true);
   }
 
+  peranAktif=p.data.role;
+  penugasanAktif=[];
   $("welcome").textContent="Halo, "+p.data.full_name;
-  $("role").textContent="Guru • dapat mengelola seluruh kelas";
   $("guru").classList.remove("hidden");
   $("siswa").classList.add("hidden");
   $("filters").classList.remove("hidden");
   show();
 
-  let a=await db.from("classes").select("id,class_name").order("class_name");
-  let b=await db.from("subjects").select("id,subject_name").order("subject_name");
+  if(peranAktif==="admin"){
+    $("role").textContent="Admin • akses seluruh kelas dan manajemen guru";
+    $("manajemenGuru").classList.remove("hidden");
+    $("adminSiswa").classList.remove("hidden");
+    let a=await db.from("classes").select("id,class_name").order("class_name");
+    let b=await db.from("subjects").select("id,subject_name").order("subject_name");
+    if(a.error||b.error)return alert(a.error?.message||b.error?.message);
+    kelas=a.data||[]; mapel=b.data||[];
+  } else {
+    $("role").textContent="Guru Mata Pelajaran • hanya kelas dan mata pelajaran sesuai penugasan";
+    $("manajemenGuru").classList.add("hidden");
+    $("adminSiswa").classList.add("hidden");
+    const ar=await db.from("teacher_assignments").select("class_id,subject_id").eq("teacher_id",user.id);
+    if(ar.error)return alert("Gagal memuat penugasan: "+ar.error.message);
+    penugasanAktif=ar.data||[];
+    if(!penugasanAktif.length){
+      await db.auth.signOut();
+      $("app").classList.add("hidden");$("login").classList.remove("hidden");$("logout").classList.add("hidden");
+      return msg("Akun guru belum memiliki penugasan kelas dan mata pelajaran.",true);
+    }
+    const classIds=[...new Set(penugasanAktif.map(x=>x.class_id))];
+    const subjectIds=[...new Set(penugasanAktif.map(x=>x.subject_id))];
+    const [a,b]=await Promise.all([
+      db.from("classes").select("id,class_name").in("id",classIds).order("class_name"),
+      db.from("subjects").select("id,subject_name").in("id",subjectIds).order("subject_name")
+    ]);
+    if(a.error||b.error)return alert(a.error?.message||b.error?.message);
+    kelas=a.data||[];mapel=b.data||[];
+  }
 
-  if(a.error||b.error)return alert(a.error?.message||b.error?.message);
-
-  kelas=a.data;
-  mapel=b.data;
   $("kelas").innerHTML=kelas.map(x=>`<option value="${x.id}">${esc(x.class_name)}</option>`).join("");
-  $("mapel").innerHTML=mapel.map(x=>`<option value="${x.id}">${esc(x.subject_name)}</option>`).join("");
-  $("kelas").onchange=refresh;
+  function isiMapelUntukKelas(){
+    const cid=+$("kelas").value;
+    const tersedia=peranAktif==="admin"?mapel:mapel.filter(m=>penugasanAktif.some(a=>a.class_id===cid&&a.subject_id===m.id));
+    const old=+$("mapel").value;
+    $("mapel").innerHTML=tersedia.map(x=>`<option value="${x.id}">${esc(x.subject_name)}</option>`).join("");
+    if(tersedia.some(x=>x.id===old))$("mapel").value=String(old);
+  }
+  isiMapelUntukKelas();
+  $("kelas").onchange=()=>{isiMapelUntukKelas();refresh()};
   $("mapel").onchange=refresh;
-  resetFormGuru();
-  await muatDaftarGuru();
+  if(peranAktif==="admin"){
+    resetFormGuru();
+    await muatDaftarGuru();
+  }
   await refresh();
 }
 
