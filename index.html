@@ -22,6 +22,17 @@
 <div id="modeSwitch" class="row" style="margin:12px 0;display:none"><div><button type="button" id="modeAdmin" class="secondary">Mode Admin</button></div><div><button type="button" id="modeGuru">Mode Guru</button></div></div>
 <div id="filters" class="row"><div><label>Kelas</label><select id="kelas"></select></div><div><label>Mata Pelajaran</label><select id="mapel"></select></div></div></div>
 <section id="guru" class="hidden">
+<div class="card hidden" id="ubahPasswordGuru">
+  <h2>Ubah Password</h2>
+  <p class="muted">Ganti password awal dengan password pribadi. Minimal 8 karakter.</p>
+  <form id="ubahPasswordForm">
+    <label>Password Saat Ini</label><input id="passwordSaatIni" type="password" autocomplete="current-password" required>
+    <label>Password Baru</label><input id="passwordBaru" type="password" minlength="8" autocomplete="new-password" required>
+    <label>Konfirmasi Password Baru</label><input id="konfirmasiPasswordBaru" type="password" minlength="8" autocomplete="new-password" required>
+    <button type="submit" id="simpanPasswordGuru">Simpan Password Baru</button>
+  </form>
+  <p id="passwordGuruMsg" class="muted"></p>
+</div>
 <div class="card" id="manajemenGuru">
   <h2>Manajemen Guru</h2>
   <p class="muted">Tambah dan kelola akun guru, mata pelajaran, serta kelas yang diampu.</p>
@@ -30,6 +41,7 @@
     <div class="row">
       <div><label>Nama Guru</label><input id="guruNama" required></div>
       <div><label>Email Guru</label><input id="guruEmail" type="email" required></div>
+      <div id="passwordAwalWrap"><label>Password Awal Guru (minimal 8 karakter)</label><input id="guruPasswordAwal" type="password" minlength="8" autocomplete="new-password" placeholder="Tentukan password awal"></div>
     </div>
     <label>Penugasan kelas dan mata pelajaran</label>
     <div id="penugasanGuru"></div>
@@ -167,6 +179,9 @@ function resetFormGuru() {
   $("guruEmail").readOnly=false;
   $("guruNama").value="";
   $("guruEmail").value="";
+  $("guruPasswordAwal").value="";
+  $("passwordAwalWrap").classList.remove("hidden");
+  $("guruPasswordAwal").required=true;
   $("penugasanGuru").innerHTML="";
   tambahBarisPenugasan();
   $("simpanGuru").textContent="Tambah Guru";
@@ -194,7 +209,8 @@ async function muatDaftarGuru() {
         <span class="pill">${t.role==="admin"?"Admin • Guru Mapel":(t.is_active===false?"Nonaktif":"Aktif")}</span></div>
         <div style="flex:0 0 auto;min-width:190px;display:flex;flex-direction:column;gap:6px">
           <button type="button" class="secondary" onclick="editGuru('${t.id}')">${t.role==="admin"?"Atur Penugasan Admin":"Edit Guru"}</button>
-          ${t.role==="teacher"?`<button type="button" class="secondary" onclick="resetPasswordGuru('${t.id}')">Reset Password</button>
+          ${t.role==="teacher"?`<button type="button" class="secondary" onclick="aturPasswordAwalGuru('${t.id}','${esc(t.full_name).replace(/'/g,"&#39;")}')">Atur Password Awal</button>
+          <button type="button" class="secondary" onclick="resetPasswordGuru('${t.id}')">Kirim Tautan Reset</button>
           <button type="button" onclick="ubahStatusGuru('${t.id}',${t.is_active===false})">${t.is_active===false?"Aktifkan":"Nonaktifkan"}</button>`:""}
         </div></div></div>`;
     }).join("");
@@ -210,6 +226,9 @@ window.editGuru=async function(id){
     $("guruId").value=teacher.id;
     $("guruNama").value=teacher.full_name||"";
     $("guruEmail").value=teacher.email||"";
+    $("guruPasswordAwal").value="";
+    $("passwordAwalWrap").classList.add("hidden");
+    $("guruPasswordAwal").required=false;
     const isAdmin=teacher.role==="admin";
     $("guruNama").readOnly=isAdmin;
     $("guruEmail").readOnly=isAdmin;
@@ -222,6 +241,21 @@ window.editGuru=async function(id){
     $("guruForm").scrollIntoView({behavior:"smooth",block:"start"});
   }catch(err){alert("Gagal membuka data guru: "+err.message);}
 };
+window.aturPasswordAwalGuru=async function(id,nama){
+  const password=prompt("Masukkan password awal baru untuk "+nama+" (minimal 8 karakter):");
+  if(password===null)return;
+  if(password.length<8){alert("Password minimal 8 karakter.");return;}
+  const ulang=prompt("Ulangi password awal untuk memastikan tidak salah:");
+  if(ulang===null)return;
+  if(password!==ulang){alert("Konfirmasi password tidak sama. Tidak ada perubahan yang disimpan.");return;}
+  if(!confirm("Tetapkan password tersebut untuk "+nama+"?"))return;
+  $("guruMsg").textContent="Menetapkan password awal...";
+  try{
+    const r=await panggilManajemenGuru({action:"set_teacher_password",teacher_id:id,new_password:password});
+    $("guruMsg").textContent=r.message||"Password awal berhasil ditetapkan.";
+  }catch(err){$("guruMsg").textContent="Gagal: "+err.message;}
+};
+
 window.resetPasswordGuru=async function(id){
   if(!confirm("Kirim tautan reset password ke email guru ini?"))return;
   $("guruMsg").textContent="Mengirim tautan reset password...";
@@ -255,6 +289,7 @@ $("guruForm").onsubmit=async e=>{
       email:$("guruEmail").value.trim(),
       assignments
     };
+    if(!id)payload.initial_password=$("guruPasswordAwal").value;
     if(id)payload.teacher_id=id;
     const result=await panggilManajemenGuru(payload);
     $("guruMsg").textContent=result.message||"Data guru berhasil disimpan.";
@@ -263,6 +298,25 @@ $("guruForm").onsubmit=async e=>{
   }catch(err){
     $("guruMsg").textContent="Gagal: "+err.message;
   }finally{button.disabled=false;}
+};
+
+$("ubahPasswordForm").onsubmit=async e=>{
+  e.preventDefault();
+  const current=$("passwordSaatIni").value;
+  const next=$("passwordBaru").value;
+  const confirmNext=$("konfirmasiPasswordBaru").value;
+  const button=$("simpanPasswordGuru");
+  const message=$("passwordGuruMsg");
+  message.textContent="";
+  if(next.length<8){message.textContent="Password baru minimal 8 karakter.";return;}
+  if(next!==confirmNext){message.textContent="Konfirmasi password baru belum sama.";return;}
+  button.disabled=true;button.textContent="Menyimpan...";
+  try{
+    const result=await panggilManajemenGuru({action:"change_my_password",current_password:current,new_password:next});
+    message.textContent=result.message||"Password berhasil diubah.";
+    $("ubahPasswordForm").reset();
+  }catch(err){message.textContent="Gagal: "+err.message;}
+  finally{button.disabled=false;button.textContent="Simpan Password Baru";}
 };
 
 $("modeAdmin").onclick=()=>{modeTampilan="admin";mulaiGuru()};
@@ -284,6 +338,7 @@ async function mulaiGuru(){
   const adminMode = isAdmin && modeTampilan === "admin";
   $("manajemenGuru").classList.toggle("hidden", !adminMode);
   $("adminSiswa").classList.toggle("hidden", !adminMode);
+  $("ubahPasswordGuru").classList.toggle("hidden", !(p.data.role==="teacher" && modeTampilan==="teacher"));
   $("welcome").textContent="Halo, "+p.data.full_name;
   $("role").textContent=modeTampilan==="admin"?"Admin • akses seluruh kelas dan manajemen guru":"Mode Guru • hanya kelas dan mata pelajaran yang ditugaskan";
   $("guru").classList.remove("hidden");$("siswa").classList.add("hidden");$("filters").classList.remove("hidden");show();
