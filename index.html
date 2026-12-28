@@ -148,6 +148,10 @@ function ambilPenugasanGuru() {
 function resetFormGuru() {
   $("guruForm").reset();
   $("guruId").value="";
+  $("guruNama").readOnly=false;
+  $("guruEmail").readOnly=false;
+  $("guruNama").value="";
+  $("guruEmail").value="";
   $("penugasanGuru").innerHTML="";
   tambahBarisPenugasan();
   $("simpanGuru").textContent="Tambah Guru";
@@ -172,11 +176,11 @@ async function muatDaftarGuru() {
       return `<div class="item">
         <div class="row"><div><b>${esc(t.full_name)}</b><p class="muted">${esc(t.email)}</p>
         <p>${detail||'<span class="muted">Belum ada penugasan</span>'}</p>
-        <span class="pill">${t.is_active===false?"Nonaktif":"Aktif"}</span></div>
+        <span class="pill">${t.role==="admin"?"Admin • Guru Mapel":(t.is_active===false?"Nonaktif":"Aktif")}</span></div>
         <div style="flex:0 0 auto;min-width:190px;display:flex;flex-direction:column;gap:6px">
-          <button type="button" class="secondary" onclick="editGuru('${t.id}')">Edit Guru</button>
-          <button type="button" class="secondary" onclick="resetPasswordGuru('${t.id}')">Reset Password</button>
-          <button type="button" onclick="ubahStatusGuru('${t.id}',${t.is_active===false})">${t.is_active===false?"Aktifkan":"Nonaktifkan"}</button>
+          <button type="button" class="secondary" onclick="editGuru('${t.id}')">${t.role==="admin"?"Atur Penugasan Admin":"Edit Guru"}</button>
+          ${t.role==="teacher"?`<button type="button" class="secondary" onclick="resetPasswordGuru('${t.id}')">Reset Password</button>
+          <button type="button" onclick="ubahStatusGuru('${t.id}',${t.is_active===false})">${t.is_active===false?"Aktifkan":"Nonaktifkan"}</button>`:""}
         </div></div></div>`;
     }).join("");
   } catch(err) {
@@ -191,10 +195,14 @@ window.editGuru=async function(id){
     $("guruId").value=teacher.id;
     $("guruNama").value=teacher.full_name||"";
     $("guruEmail").value=teacher.email||"";
+    const isAdmin=teacher.role==="admin";
+    $("guruNama").readOnly=isAdmin;
+    $("guruEmail").readOnly=isAdmin;
+    $("simpanGuru").textContent=isAdmin?"Simpan Penugasan Admin":"Simpan Perubahan";
     $("penugasanGuru").innerHTML="";
     (r.assignments||[]).filter(a=>a.teacher_id===id).forEach(a=>tambahBarisPenugasan(a.class_id,a.subject_id));
     if(!$("penugasanGuru").children.length)tambahBarisPenugasan();
-    $("simpanGuru").textContent="Simpan Perubahan";
+    if(!isAdmin) $("simpanGuru").textContent="Simpan Perubahan";
     $("batalEditGuru").classList.remove("hidden");
     $("guruForm").scrollIntoView({behavior:"smooth",block:"start"});
   }catch(err){alert("Gagal membuka data guru: "+err.message);}
