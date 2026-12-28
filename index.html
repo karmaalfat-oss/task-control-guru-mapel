@@ -19,7 +19,7 @@
 <p id="msg" class="muted"></p></section>
 <section id="app" class="hidden">
 <div class="card"><h2 id="welcome">Dashboard</h2><p id="role" class="muted"></p>
-<div id="modeSwitch" class="row hidden" style="margin:12px 0"><div><button type="button" id="modeAdmin" class="secondary">Mode Admin</button></div><div><button type="button" id="modeGuru">Mode Guru</button></div></div>
+<div id="modeSwitch" class="row" style="margin:12px 0;display:none"><div><button type="button" id="modeAdmin" class="secondary">Mode Admin</button></div><div><button type="button" id="modeGuru">Mode Guru</button></div></div>
 <div id="filters" class="row"><div><label>Kelas</label><select id="kelas"></select></div><div><label>Mata Pelajaran</label><select id="mapel"></select></div></div></div>
 <section id="guru" class="hidden">
 <div class="card" id="manajemenGuru">
@@ -46,7 +46,7 @@
 </div>
 
 
-<div class="card" id="adminSiswa">
+<div class="card">
 <h2>Buat Akun Siswa</h2>
 <form id="akunSiswaForm">
 <label>Username Siswa</label>
@@ -87,7 +87,7 @@ const SUPABASE_URL = "https://nmclouvunbatdrxzxnbu.supabase.co";
 const KEY="sb_publishable_PdTn75qvVXxuuxghpTNgSw_P7O1qsK0";
 const db = window.supabase.createClient(SUPABASE_URL, KEY);
 const $=id=>document.getElementById(id), esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let kelas=[],mapel=[],bab=[],tugas=[],kirim=[],murid=null,peranAktif=null,peranAsli=null,modeTampilan=null,penugasanAktif=[];
+let kelas=[],mapel=[],bab=[],tugas=[],kirim=[],murid=null,modeTampilan="admin",penugasanAktif=[];
 function msg(t,err=false){$("msg").textContent=t;$("msg").className=err?"muted error":"muted"}
 function tabs(s){$("formGuru").classList.toggle("hidden",s);$("formSiswa").classList.toggle("hidden",!s);$("tabGuru").classList.toggle("secondary",s);$("tabSiswa").classList.toggle("secondary",!s);msg("")}
 $("tabGuru").onclick=()=>tabs(false);$("tabSiswa").onclick=()=>tabs(true);
@@ -149,6 +149,10 @@ function ambilPenugasanGuru() {
 function resetFormGuru() {
   $("guruForm").reset();
   $("guruId").value="";
+  $("guruNama").readOnly=false;
+  $("guruEmail").readOnly=false;
+  $("guruNama").value="";
+  $("guruEmail").value="";
   $("penugasanGuru").innerHTML="";
   tambahBarisPenugasan();
   $("simpanGuru").textContent="Tambah Guru";
@@ -173,11 +177,11 @@ async function muatDaftarGuru() {
       return `<div class="item">
         <div class="row"><div><b>${esc(t.full_name)}</b><p class="muted">${esc(t.email)}</p>
         <p>${detail||'<span class="muted">Belum ada penugasan</span>'}</p>
-        <span class="pill">${t.is_active===false?"Nonaktif":"Aktif"}</span></div>
+        <span class="pill">${t.role==="admin"?"Admin • Guru Mapel":(t.is_active===false?"Nonaktif":"Aktif")}</span></div>
         <div style="flex:0 0 auto;min-width:190px;display:flex;flex-direction:column;gap:6px">
-          <button type="button" class="secondary" onclick="editGuru('${t.id}')">Edit Guru</button>
-          <button type="button" class="secondary" onclick="resetPasswordGuru('${t.id}')">Reset Password</button>
-          <button type="button" onclick="ubahStatusGuru('${t.id}',${t.is_active===false})">${t.is_active===false?"Aktifkan":"Nonaktifkan"}</button>
+          <button type="button" class="secondary" onclick="editGuru('${t.id}')">${t.role==="admin"?"Atur Penugasan Admin":"Edit Guru"}</button>
+          ${t.role==="teacher"?`<button type="button" class="secondary" onclick="resetPasswordGuru('${t.id}')">Reset Password</button>
+          <button type="button" onclick="ubahStatusGuru('${t.id}',${t.is_active===false})">${t.is_active===false?"Aktifkan":"Nonaktifkan"}</button>`:""}
         </div></div></div>`;
     }).join("");
   } catch(err) {
@@ -192,10 +196,14 @@ window.editGuru=async function(id){
     $("guruId").value=teacher.id;
     $("guruNama").value=teacher.full_name||"";
     $("guruEmail").value=teacher.email||"";
+    const isAdmin=teacher.role==="admin";
+    $("guruNama").readOnly=isAdmin;
+    $("guruEmail").readOnly=isAdmin;
+    $("simpanGuru").textContent=isAdmin?"Simpan Penugasan Admin":"Simpan Perubahan";
     $("penugasanGuru").innerHTML="";
     (r.assignments||[]).filter(a=>a.teacher_id===id).forEach(a=>tambahBarisPenugasan(a.class_id,a.subject_id));
     if(!$("penugasanGuru").children.length)tambahBarisPenugasan();
-    $("simpanGuru").textContent="Simpan Perubahan";
+    if(!isAdmin) $("simpanGuru").textContent="Simpan Perubahan";
     $("batalEditGuru").classList.remove("hidden");
     $("guruForm").scrollIntoView({behavior:"smooth",block:"start"});
   }catch(err){alert("Gagal membuka data guru: "+err.message);}
@@ -248,15 +256,347 @@ $("modeGuru").onclick=()=>{modeTampilan="teacher";mulaiGuru()};
 
 async function mulaiGuru(){
   const {data:{user},error:authError}=await db.auth.getUser();
+  if(authError || !user){await db.auth.signOut();return msg("Sesi login tidak ditemukan.",true)}
+  const p=await db.from("profiles").select("full_name,role,is_active").eq("id",user.id).single();
+  if(p.error || !["admin","teacher"].includes(p.data?.role)){
+    await db.auth.signOut();return msg("Profil guru tidak ditemukan atau tidak memiliki hak akses: "+(p.error?.message||""),true);
+  }
+  if(p.data.is_active===false){await db.auth.signOut();return msg("Akun sedang dinonaktifkan.",true)}
+  const isAdmin=p.data.role==="admin";
+  if(!isAdmin) modeTampilan="teacher";
+  $("modeSwitch").style.display=isAdmin?"flex":"none";
+  $("modeAdmin").classList.toggle("secondary",modeTampilan!=="admin");
+  $("modeGuru").classList.toggle("secondary",modeTampilan!=="teacher");
+  $("welcome").textContent="Halo, "+p.data.full_name;
+  $("role").textContent=modeTampilan==="admin"?"Admin • akses seluruh kelas dan manajemen guru":"Mode Guru • hanya kelas dan mata pelajaran yang ditugaskan";
+  $("guru").classList.remove("hidden");$("siswa").classList.add("hidden");$("filters").classList.remove("hidden");show();
+  let a,b;
+  if(isAdmin && modeTampilan==="admin"){
+    a=await db.from("classes").select("id,class_name").order("class_name");
+    b=await db.from("subjects").select("id,subject_name").order("subject_name");
+    $("manajemenGuru").classList.remove("hidden");$("adminSiswa").classList.remove("hidden");
+  }else{
+    const ar=await db.from("teacher_assignments").select("class_id,subject_id,classes(id,class_name),subjects(id,subject_name)").eq("teacher_id",user.id);
+    if(ar.error)return alert("Gagal memuat penugasan guru: "+ar.error.message);
+    penugasanAktif=ar.data||[];
+    const cm=new Map(),sm=new Map();penugasanAktif.forEach(x=>{if(x.classes)cm.set(x.class_id,x.classes);if(x.subjects)sm.set(x.subject_id,x.subjects)});
+    a={data:[...cm.values()].sort((x,y)=>x.class_name.localeCompare(y.class_name))};
+    b={data:[...sm.values()].sort((x,y)=>x.subject_name.localeCompare(y.subject_name))};
+    $("manajemenGuru").classList.add("hidden");$("adminSiswa").classList.add("hidden");
+  }
+  if(a.error||b.error)return alert(a.error?.message||b.error?.message);
+  kelas=a.data||[];mapel=b.data||[];
+  $("kelas").innerHTML=kelas.map(x=>`<option value="${x.id}">${esc(x.class_name)}</option>`).join("");
+  $("mapel").innerHTML=mapel.map(x=>`<option value="${x.id}">${esc(x.subject_name)}</option>`).join("");
+  if(!kelas.length||!mapel.length){$("kelas").innerHTML="";$("mapel").innerHTML="";return alert("Belum ada penugasan kelas dan mata pelajaran untuk akun ini.")}
+  $("kelas").onchange=refresh;$("mapel").onchange=refresh;
+  if(isAdmin && modeTampilan==="admin"){resetFormGuru();await muatDaftarGuru()}
+  await refresh();
+}
 
-  if(authError || !user){
-    await db.auth.signOut();
-    return msg("Sesi login tidak ditemukan.",true);
+async function refresh(){let cid=+$("kelas").value,sid=+$("mapel").value;let c=await db.from("chapters").select("id,chapter_name").eq("class_id",cid).eq("subject_id",sid).order("id");if(c.error)return alert(c.error.message);bab=c.data||[];let ids=bab.map(x=>x.id);tugas=[];if(ids.length){let t=await db.from("tasks").select("id,chapter_id,title,description,due_date").in("chapter_id",ids).order("id",{ascending:false});if(t.error)return alert(t.error.message);tugas=t.data||[]}kirim=[];let tids=tugas.map(x=>x.id);if(tids.length){let s=await db.from("submissions").select("id,task_id,student_id,status,notes,submitted_at,students(full_name)").in("task_id",tids);if(s.error)return alert(s.error.message);kirim=s.data||[]}
+$("nBab").textContent=bab.length;$("nTugas").textContent=tugas.length;$("nKirim").textContent=kirim.length;
+$("babList").innerHTML=bab.map(x=>`<div class="item">${esc(x.chapter_name)}</div>`).join("")||'<p class="muted">Belum ada bab.</p>';
+$("pilihBab").innerHTML=bab.map(x=>`<option value="${x.id}">${esc(x.chapter_name)}</option>`).join("");
+$("daftarTugas").innerHTML=tugas.map(t=>{let ss=kirim.filter(x=>x.task_id===t.id);return `<div class="item"><b>${esc(t.title)}</b><p class="muted">${esc(t.due_date||"Tanpa tenggat")} • ${ss.length} pengumpulan</p><p>${esc(t.description)}</p>${ss.map(s=>`<div class="item"><b>${esc(s.students?.full_name||"Siswa")}</b><p>${esc(s.notes)}</p><label>Nilai (0-100)</label><input id="nilai-${s.id}" type="number" min="0" max="100"><button onclick="simpanNilai(${t.id},${s.student_id},${s.id})">Simpan Nilai</button></div>`).join("")}</div>`}).join("")||'<p class="muted">Belum ada tugas.</p>';
+$("rekap").innerHTML=bab.map(b=>{let ts=tugas.filter(t=>t.chapter_id===b.id),n=kirim.filter(s=>ts.some(t=>t.id===s.task_id)).length;return `<div class="item"><b>${esc(b.chapter_name)}</b><p class="muted">${ts.length} tugas • ${n} pengumpulan</p></div>`}).join("")||'<p class="muted">Belum ada bab.</p>';await muatRekapSemester()}
+$("babForm").onsubmit=async e=>{e.preventDefault();let r=await db.from("chapters").insert({class_id:+$("kelas").value,subject_id:+$("mapel").value,chapter_name:$("babNama").value.trim()});if(r.error)return alert(r.error.message);$("babNama").value="";await refresh()};
+$("tugasForm").onsubmit=async e=>{e.preventDefault();let r=await db.from("tasks").insert({chapter_id:+$("pilihBab").value,title:$("judul").value.trim(),description:$("petunjuk").value.trim(),due_date:$("tenggat").value||null});if(r.error)return alert(r.error.message);$("judul").value="";$("petunjuk").value="";$("tenggat").value="";await refresh()};
+window.simpanNilai=async(task_id,student_id,submission_id)=>{let v=$("nilai-"+submission_id).value;if(v===""||+v<0||+v>100)return alert("Masukkan nilai 0-100.");let old=await db.from("grades").select("id").eq("task_id",task_id).eq("student_id",student_id).maybeSingle();let payload={task_id,student_id,score:+v,updated_at:new Date().toISOString()};let r=old.data?await db.from("grades").update(payload).eq("id",old.data.id):await db.from("grades").insert(payload);if(r.error)return alert(r.error.message);alert("Nilai tersimpan.")};
+async function mulaiSiswa(){let u=await db.auth.getUser();let r=await db.from("students").select("id,full_name,class_id,classes(class_name)").eq("auth_user_id",u.data.user.id).single();if(r.error||!r.data){await db.auth.signOut();return msg("Akun siswa belum terhubung dengan data siswa.",true)}murid=r.data;$("welcome").textContent="Halo, "+murid.full_name;$("role").textContent="Siswa • "+murid.classes.class_name;$("guru").classList.add("hidden");$("siswa").classList.remove("hidden");$("filters").classList.add("hidden");show();await muatTugasSiswa()}
+async function muatTugasSiswa(){let c=await db.from("chapters").select("id,chapter_name,subjects(subject_name)").eq("class_id",murid.class_id);if(c.error)return alert(c.error.message);let ids=c.data.map(x=>x.id),ts=[];if(ids.length){let r=await db.from("tasks").select("id,chapter_id,title,description,due_date").in("chapter_id",ids);if(r.error)return alert(r.error.message);ts=r.data||[]}let subs=[],grades=[];let tids=ts.map(x=>x.id);if(tids.length){let s=await db.from("submissions").select("id,task_id,status,notes").eq("student_id",murid.id).in("task_id",tids);if(s.error)return alert(s.error.message);subs=s.data||[];let g=await db.from("grades").select("task_id,score").eq("student_id",murid.id).in("task_id",tids);if(g.error)return alert(g.error.message);grades=g.data||[]}
+$("tugasSiswa").innerHTML=ts.map(t=>{let b=c.data.find(x=>x.id===t.chapter_id),s=subs.find(x=>x.task_id===t.id);return `<div class="item"><span class="pill">${esc(b?.subjects?.subject_name||"")}</span><h3>${esc(t.title)}</h3><p class="muted">${esc(b?.chapter_name)} • Tenggat: ${esc(t.due_date||"-")}</p><p>${esc(t.description)}</p><label>Jawaban / catatan pengumpulan</label><textarea id="jawab-${t.id}">${esc(s?.notes||"")}</textarea><button onclick="kirimTugas(${t.id},${s?.id||0})">${s?"Perbarui":"Kirim"} Tugas</button> ${s?'<span class="pill">Sudah dikirim</span>':""}</div>`}).join("")||'<p class="muted">Belum ada tugas.</p>';
+$("nilaiSiswa").innerHTML=grades.map(g=>`<div class="item">Tugas #${g.task_id} <b style="float:right">${g.score}</b></div>`).join("")||'<p class="muted">Nilai belum tersedia.</p>'}
+window.kirimTugas=async(task_id,sub_id)=>{let payload={task_id,student_id:murid.id,status:"terkirim",notes:$("jawab-"+task_id).value,submitted_at:new Date().toISOString()};let r=sub_id?await db.from("submissions").update(payload).eq("id",sub_id):await db.from("submissions").insert(payload);if(r.error)return alert(r.error.message);alert("Tugas berhasil dikirim.");await muatTugasSiswa()};
+$("akunSiswaForm").onsubmit = async e => {
+  e.preventDefault();
+
+  const username = $("akunUsername").value.trim();
+  const pin = $("akunPin").value.trim();
+  const pesan = $("akunMsg");
+
+  if (!/^\d{6}$/.test(pin)) {
+    pesan.textContent = "PIN harus terdiri dari 6 angka.";
+    return;
   }
 
-  const p=await db.from("profiles")
-    .select("full_name,role,is_active")
-    .eq("id",user.id)
-    .single();
+  pesan.textContent = "Sedang membuat akun siswa...";
 
-  if(p.error || !["admin","teacher"].includes(p.data?
+  try {
+    const { data: { session } } = await db.auth.getSession();
+
+    if (!session) throw new Error("Sesi admin tidak ditemukan.");
+
+    const r = await fetch(SUPABASE_URL + "/functions/v1/student-login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": KEY,
+        "Authorization": "Bearer " + session.access_token
+      },
+      body: JSON.stringify({
+        action: "set_pin",
+        username,
+        pin
+      })
+    });
+
+    const hasil = await r.json();
+
+    if (!r.ok || !hasil.success) {
+      throw new Error(hasil.error || "Gagal membuat akun.");
+    }
+
+    pesan.textContent = "Akun siswa berhasil dibuat.";
+    $("akunSiswaForm").reset();
+
+  } catch (err) {
+    pesan.textContent = "Gagal: " + err.message;
+  }
+};
+
+// Buat akun massal. PIN ditampilkan dan diekspor hanya sekali setelah berhasil dibuat.
+$("buatSemuaAkun").onclick = async () => {
+  const tombol = $("buatSemuaAkun");
+  const pesan = $("bulkAkunMsg");
+  if (!confirm("Buat akun untuk semua siswa yang belum memiliki akun? Akun yang sudah aktif tidak akan diubah.")) return;
+
+  tombol.disabled = true;
+  pesan.textContent = "Sedang membuat akun siswa. Mohon tunggu...";
+  try {
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) throw new Error("Sesi admin tidak ditemukan. Silakan login ulang.");
+
+    const response = await fetch(SUPABASE_URL + "/functions/v1/student-login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": KEY,
+        "Authorization": "Bearer " + session.access_token
+      },
+      body: JSON.stringify({ action: "set_pin_bulk" })
+    });
+
+    const hasil = await response.json();
+    if (!response.ok || !hasil.success) {
+      throw new Error(hasil.error || "Gagal membuat akun massal.");
+    }
+
+    const accounts = hasil.accounts || [];
+    const berhasil = accounts.filter(x => x.status === "berhasil");
+    const gagal = accounts.filter(x => x.status === "gagal");
+
+    if (berhasil.length) {
+      if (!window.XLSX) throw new Error("Akun sudah dibuat, tetapi pustaka Excel belum termuat. Muat ulang halaman sebelum mencoba unduhan ulang; PIN hanya dikembalikan saat pembuatan.");
+      const rows = [
+        ["No", "Nama Siswa", "Username", "PIN", "Status"],
+        ...berhasil.map((x, i) => [i + 1, x.name, x.username, x.pin, "Berhasil"])
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws["!cols"] = [{wch:6},{wch:30},{wch:18},{wch:12},{wch:14}];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Akun Siswa");
+      XLSX.writeFile(wb, "Daftar_Akun_Siswa_dan_PIN.xlsx");
+    }
+
+    const gagalText = gagal.length
+      ? " Gagal: " + gagal.map(x => x.username + " (" + (x.reason || "alasan tidak diketahui") + ")").join("; ")
+      : "";
+    pesan.textContent =
+      "Selesai. Total data siswa: " + (hasil.total_siswa ?? "-") +
+      ". Akun baru dibuat: " + berhasil.length +
+      ". Akun lama dilewati: " + (hasil.dilewati ?? 0) +
+      ". Gagal: " + gagal.length +
+      (berhasil.length ? " File Excel PIN sedang diunduh." : " Tidak ada akun baru yang perlu dibuat.") +
+      gagalText;
+  } catch (err) {
+    pesan.textContent = "Gagal: " + err.message;
+  } finally {
+    tombol.disabled = false;
+  }
+};
+
+
+async function ambilDataRekapSemester(){
+  const cid=Number($("kelas").value),sid=Number($("mapel").value);
+  const [babRes,siswaRes]=await Promise.all([
+    db.from("chapters").select("id,chapter_name").eq("class_id",cid).eq("subject_id",sid).order("id"),
+    db.from("students").select("id,full_name,student_number").eq("class_id",cid).order("full_name")
+  ]);
+  if(babRes.error)throw babRes.error;
+  if(siswaRes.error)throw siswaRes.error;
+  const chapterIds=(babRes.data||[]).map(x=>x.id);
+  let taskData=[];
+  if(chapterIds.length){
+    const tr=await db.from("tasks").select("id,chapter_id,title,due_date").in("chapter_id",chapterIds).order("id");
+    if(tr.error)throw tr.error;
+    taskData=tr.data||[];
+  }
+  let gradeData=[];
+  const taskIds=taskData.map(x=>x.id);
+  if(taskIds.length){
+    const gr=await db.from("grades").select("task_id,student_id,score").in("task_id",taskIds);
+    if(gr.error)throw gr.error;
+    gradeData=gr.data||[];
+  }
+  return {students:siswaRes.data||[],tasks:taskData,grades:gradeData,chapters:babRes.data||[]};
+}
+
+async function muatRekapSemester(){
+  const box=$("rekapSemester");
+  if(!box)return;
+  try{
+    const d=await ambilDataRekapSemester();
+    if(!d.students.length){box.innerHTML='<p class="muted">Belum ada data siswa di kelas ini.</p>';return}
+    if(!d.tasks.length){box.innerHTML='<p class="muted">Belum ada tugas untuk mata pelajaran ini.</p>';return}
+    const headers=d.tasks.map(t=>`<th>${esc(t.title)}</th>`).join("");
+    const rows=d.students.map((s,i)=>{
+      const scores=d.tasks.map(t=>{
+        const g=d.grades.find(x=>x.task_id===t.id&&x.student_id===s.id);
+        return g&&g.score!==null?Number(g.score):null;
+      });
+      const valid=scores.filter(v=>v!==null);
+      const avg=valid.length?valid.reduce((a,b)=>a+b,0)/valid.length:null;
+      return `<tr><td>${i+1}</td><td>${esc(s.full_name)}</td>${scores.map(v=>`<td style="text-align:center">${v===null?"-":v}</td>`).join("")}<td style="text-align:center;font-weight:bold">${avg===null?"-":avg.toFixed(2)}</td></tr>`;
+    }).join("");
+    box.innerHTML=`<table style="min-width:650px"><thead><tr><th>No</th><th>Nama Siswa</th>${headers}<th>Rata-rata</th></tr></thead><tbody>${rows}</tbody></table><p class="muted">Rata-rata dihitung dari tugas yang sudah memiliki nilai. Tugas yang belum dinilai tidak dihitung.</p>`;
+  }catch(err){box.innerHTML=`<p class="error">Gagal memuat rekap: ${esc(err.message)}</p>`}
+}
+
+window.downloadRekapSemester=async function(){
+  try{
+    if(!window.XLSX)throw new Error("Pustaka Excel belum dimuat.");
+    const d=await ambilDataRekapSemester();
+    if(!d.students.length)throw new Error("Belum ada siswa pada kelas ini.");
+    if(!d.tasks.length)throw new Error("Belum ada tugas pada mata pelajaran ini.");
+    const rows=[["No","Nama Siswa","NIS",...d.tasks.map(t=>t.title),"Jumlah Nilai","Rata-rata"]];
+    d.students.forEach((s,i)=>{
+      const scores=d.tasks.map(t=>{
+        const g=d.grades.find(x=>x.task_id===t.id&&x.student_id===s.id);
+        return g&&g.score!==null?Number(g.score):null;
+      });
+      const valid=scores.filter(v=>v!==null);
+      const total=valid.reduce((a,b)=>a+b,0);
+      const avg=valid.length?Number((total/valid.length).toFixed(2)):"-";
+      rows.push([i+1,s.full_name,s.student_number||"-",...scores.map(v=>v===null?"-":v),valid.length?Number(total.toFixed(2)):"-",avg]);
+    });
+    const ws=XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"]=[{wch:6},{wch:30},{wch:16},...d.tasks.map(()=>({wch:24})),{wch:15},{wch:15}];
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"Rekap Semester");
+    const kelas=$("kelas").selectedOptions[0].textContent;
+    const mapel=$("mapel").selectedOptions[0].textContent;
+    XLSX.writeFile(wb,`Rekap_Semester_${kelas}_${mapel}.xlsx`);
+  }catch(err){alert("Gagal mengunduh rekap semester: "+err.message)}
+};
+
+window.downloadRekapBab = async function () {
+  try {
+    if (!window.XLSX) throw new Error("Pustaka Excel belum dimuat.");
+
+    const cid = Number($("kelas").value);
+    const sid = Number($("mapel").value);
+
+    const [babRes, siswaRes] = await Promise.all([
+      db.from("chapters")
+        .select("id,chapter_name")
+        .eq("class_id", cid)
+        .eq("subject_id", sid)
+        .order("id"),
+
+      db.from("students")
+        .select("id,full_name,student_number")
+        .eq("class_id", cid)
+        .order("full_name")
+    ]);
+
+    if (babRes.error) throw babRes.error;
+    if (siswaRes.error) throw siswaRes.error;
+
+    const wb = XLSX.utils.book_new();
+
+    for (const b of babRes.data || []) {
+      const tr = await db.from("tasks")
+        .select("id,title,due_date")
+        .eq("chapter_id", b.id)
+        .order("id");
+
+      if (tr.error) throw tr.error;
+
+      const tugas = tr.data || [];
+      const rows = [[
+        "No", "Nama Siswa", "NIS", "Nama Tugas",
+        "Batas Pengumpulan", "Status", "Tanggal Pengumpulan", "Nilai"
+      ]];
+
+      let subs = [], grades = [];
+
+      if (tugas.length) {
+        const ids = tugas.map(t => t.id);
+
+        const [sr, gr] = await Promise.all([
+          db.from("submissions")
+            .select("task_id,student_id,status,submitted_at")
+            .in("task_id", ids),
+          db.from("grades")
+            .select("task_id,student_id,score")
+            .in("task_id", ids)
+        ]);
+
+        if (sr.error) throw sr.error;
+        if (gr.error) throw gr.error;
+
+        subs = sr.data || [];
+        grades = gr.data || [];
+      }
+
+      let no = 1;
+
+      for (const s of siswaRes.data || []) {
+        for (const t of tugas) {
+          const sub = subs.find(
+            x => x.task_id === t.id && x.student_id === s.id
+          );
+          const grade = grades.find(
+            x => x.task_id === t.id && x.student_id === s.id
+          );
+
+          rows.push([
+            no++, s.full_name, s.student_number || "-",
+            t.title, t.due_date || "-",
+            sub ? "Terkirim" : "Belum dikirim",
+            sub?.submitted_at
+              ? new Date(sub.submitted_at).toLocaleString("id-ID")
+              : "-",
+            grade?.score ?? "-"
+          ]);
+        }
+      }
+
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws["!cols"] = [
+        {wch:6},{wch:28},{wch:16},{wch:30},
+        {wch:18},{wch:20},{wch:24},{wch:12}
+      ];
+
+      const namaSheet = b.chapter_name
+        .replace(/[\\/?*[\]:]/g, "")
+        .substring(0, 31) || "Bab";
+
+      XLSX.utils.book_append_sheet(wb, ws, namaSheet);
+    }
+
+    if (!babRes.data?.length) {
+      throw new Error("Belum ada bab pada kelas ini.");
+    }
+
+    const kelas = $("kelas").selectedOptions[0].textContent;
+    const mapel = $("mapel").selectedOptions[0].textContent;
+
+    XLSX.writeFile(wb, `Rekap_${kelas}_${mapel}.xlsx`);
+
+  } catch (err) {
+    alert("Gagal mengunduh: " + err.message);
+  }
+};
+</script></body></html>
