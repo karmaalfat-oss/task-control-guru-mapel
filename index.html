@@ -46,7 +46,7 @@
 </div>
 
 
-<div class="card">
+<div class="card" id="adminSiswa">
 <h2>Buat Akun Siswa</h2>
 <form id="akunSiswaForm">
 <label>Username Siswa</label>
@@ -267,6 +267,9 @@ async function mulaiGuru(){
   $("modeSwitch").style.display=isAdmin?"flex":"none";
   $("modeAdmin").classList.toggle("secondary",modeTampilan!=="admin");
   $("modeGuru").classList.toggle("secondary",modeTampilan!=="teacher");
+  const adminMode = isAdmin && modeTampilan === "admin";
+  $("manajemenGuru").classList.toggle("hidden", !adminMode);
+  $("adminSiswa").classList.toggle("hidden", !adminMode);
   $("welcome").textContent="Halo, "+p.data.full_name;
   $("role").textContent=modeTampilan==="admin"?"Admin • akses seluruh kelas dan manajemen guru":"Mode Guru • hanya kelas dan mata pelajaran yang ditugaskan";
   $("guru").classList.remove("hidden");$("siswa").classList.add("hidden");$("filters").classList.remove("hidden");show();
@@ -274,7 +277,6 @@ async function mulaiGuru(){
   if(isAdmin && modeTampilan==="admin"){
     a=await db.from("classes").select("id,class_name").order("class_name");
     b=await db.from("subjects").select("id,subject_name").order("subject_name");
-    $("manajemenGuru").classList.remove("hidden");$("adminSiswa").classList.remove("hidden");
   }else{
     const ar=await db.from("teacher_assignments").select("class_id,subject_id,classes(id,class_name),subjects(id,subject_name)").eq("teacher_id",user.id);
     if(ar.error)return alert("Gagal memuat penugasan guru: "+ar.error.message);
@@ -282,7 +284,6 @@ async function mulaiGuru(){
     const cm=new Map(),sm=new Map();penugasanAktif.forEach(x=>{if(x.classes)cm.set(x.class_id,x.classes);if(x.subjects)sm.set(x.subject_id,x.subjects)});
     a={data:[...cm.values()].sort((x,y)=>x.class_name.localeCompare(y.class_name))};
     b={data:[...sm.values()].sort((x,y)=>x.subject_name.localeCompare(y.subject_name))};
-    $("manajemenGuru").classList.add("hidden");$("adminSiswa").classList.add("hidden");
   }
   if(a.error||b.error)return alert(a.error?.message||b.error?.message);
   kelas=a.data||[];mapel=b.data||[];
